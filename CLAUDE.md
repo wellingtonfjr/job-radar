@@ -27,8 +27,11 @@ npm run typecheck && npm test && npm run build
 npm run lint && npm run typecheck && npm test && npm run build
 ```
 
-CI (`.github/workflows/ci.yml`) runs exactly these. A change is not done until
-the ones for every package it touches pass locally.
+CI (`.github/workflows/ci.yml`) runs these, with `npm run test:coverage`
+(tests plus a coverage floor) in place of `npm test`, `npm audit` on runtime
+dependencies, and a commit-message check. A change is not done until the
+ones for every package it touches pass locally. Never lower a coverage
+threshold to make a change pass. The README's Checks section lists every gate.
 
 ## Agents
 
@@ -52,8 +55,10 @@ have no Edit or Write tool. They keep Bash to read git and run checks, so
 their read-only rule is an instruction, not a sandbox: the denies in
 `.claude/settings.json` only block force pushes, pushes to `master`,
 deploys and reading `.env`. Nothing technical stops a drifting agent
-from running `git commit` or `gh pr merge` through Bash, which is one more
-reason a person merges.
+from running `git commit` through Bash. Merging is guarded: the hook in
+`.claude/hooks/guard-bash.sh` makes a `gh pr merge` (or the merge API)
+ask the person in every permission mode. It reads the command text, so a
+merge hidden in a script isn't caught.
 
 ## Rules
 
