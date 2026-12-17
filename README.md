@@ -247,17 +247,23 @@ cd frontend && npm run lint && npm run typecheck && npm test && npm run build
 
 Every pull request runs these gates. `master` is protected by a ruleset
 (pull request required, no force push or deletion) that makes the
-**required** ones block the merge; the others report on the PR and are
-checked by the reviewer before merging:
+**required** ones block the merge. The required status checks are the CI
+jobs `backend`, `frontend` and `commits` and the CodeQL job `analyze`, and
+the branch must be up to date with `master` before merging:
 
 | Gate | Where | Required | Fails when |
 | --- | --- | --- | --- |
 | Typecheck, lint, tests, build | [CI](.github/workflows/ci.yml) | yes | any of them fails |
 | Coverage floor | CI, `npm run test:coverage` | yes | coverage drops under the thresholds in `backend/vitest.config.ts` and `frontend/vite.config.ts` (set a couple of points under the current value; raise them, never lower them) |
 | Dependency audit | CI, `npm audit --omit=dev --audit-level=high` | yes | a runtime dependency has a known high or critical vulnerability |
-| Commit messages | CI `commits` job, [`scripts/check-commits.sh`](scripts/check-commits.sh) | no | a commit isn't a Conventional Commit or carries AI attribution |
-| Static analysis | [CodeQL](.github/workflows/codeql.yml), also weekly | no | CodeQL finds a security issue |
+| Commit messages | CI `commits` job, [`scripts/check-commits.sh`](scripts/check-commits.sh) | yes | a commit isn't a Conventional Commit or carries AI attribution |
+| Static analysis | [CodeQL](.github/workflows/codeql.yml), also weekly | yes | the `analyze` job fails, or CodeQL reports a high or critical security alert or an error-level alert |
 | Secret scanning | GitHub, with push protection | blocks the push | a push contains a known secret format |
+
+Dependabot opens pull requests for version updates and, with security
+updates on, for vulnerable dependencies as soon as an advisory is
+published. Its pull requests go through the same gates and the reviewer
+like any other.
 
 Claude Code sessions also run [`.claude/hooks/guard-bash.sh`](.claude/hooks/guard-bash.sh)
 before every shell command: it blocks commits and PRs with AI attribution and
