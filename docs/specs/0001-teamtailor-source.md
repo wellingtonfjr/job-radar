@@ -49,7 +49,15 @@ Teamtailor boards themselves.
     provider). It's used so the discovery follow-up needs no adapter change.
   - `minIntervalMinutes: 60`, same as Workable and Recruitee.
 - Endpoint per company: `https://{token}.teamtailor.com/jobs.rss`
-  (checked Oct 28, 2026 on a sample site: 16 items). The feed is XML, so the
+  (checked Oct 28, 2026 on a sample site: 16 items). **Without parameters
+  it returns at most 100 items** (open question 1), so the adapter pages
+  it: `jobs.rss?per_page=100&offset={0, 100, 200, …}`, one page after the
+  other, until a page holds fewer than 100 items. Items are de-duplicated
+  by id across pages (a role published between two requests shifts the
+  offsets). At most 10 pages (1,000 roles) per board: if the 10th page is
+  still full, the board is reported as a feed error rather than read as
+  complete. A page past the end is a valid, empty channel, which ends the
+  loop normally. The feed is XML, so the
   adapter needs a small, dependency-free RSS item parser:
   - It first checks that the response is a whole RSS document: an `<rss>`
     root with a `<channel>`, both closed (`</channel>`, `</rss>`), so a
@@ -61,6 +69,13 @@ Teamtailor boards themselves.
     decoded exactly once (`decodeEntities` in `normalize/html.ts`). The
     description is then handled like every other source's
     `descriptionHtml`, so it's never decoded twice by the adapter.
+  - Item fields used (open question 2): `<title>`, `<link>`, `<pubDate>`
+    (RFC 822), `<description>` (the full posting as entity-encoded HTML),
+    `<remoteStatus>`, `<tt:department>`, and `<tt:locations>` with one
+    `<tt:location>` per place (`<tt:name>`, `<tt:city>`, `<tt:country>`,
+    plus address and zip, which aren't used). `<guid>` (a UUID),
+    `<tt:role>`, `<tt:division>`, `<company_name>` and `<company_uuid>`
+    exist but aren't needed. There's no employment type.
 - HTTP: `getText` in `sources/http.ts` gains `accept` and `retries`
   options with the same retry rule as `getJson` (one retry on network
   errors, 5xx and 429). The adapter asks for
@@ -81,22 +96,26 @@ Ids are prefixed with the spec number; tests are named after them
   runs, then it yields one `complete: true` feed for that board with N
   jobs (through `context.emit` when given, otherwise in `results`), each
   with:
-  - `externalId`: the numeric id in the posting link's path
-    (`/jobs/{id}-…`), or `{token}:{id}` if open question 2 finds ids aren't
-    unique across companies (rows are keyed by `(source, external_id)`, so
-    a shared id would make two boards overwrite and close each other's
-    role);
+  - `externalId`: `{token}:{id}`, where `{id}` is the numeric id in the
+    posting link's path (`/jobs/{id}-…`). Ids never collided across
+    companies, but one role can be listed by two boards (a parent account
+    lists its subsidiaries' roles, open question 2); rows are keyed by
+    `(source, external_id)`, so a bare id would make those two boards
+    overwrite and close each other's role;
   - `title`;
   - `company`: the name in `companies.ts`;
   - `url`: the item's link, as published;
   - `postedAt`: the item's date, when it has one.
 - **0001-AC2.** Given an item, when it's mapped, then:
-  - `locations` holds its location text;
-  - `workplace` is `remote` only when the feed says so explicitly, `null`
-    otherwise (inferred later from text);
-  - its department, if the feed has one, goes to `tags` and
+  - `locations` holds one entry per `<tt:location>`: its city and country
+    (`"Stockholm, Sweden"`), or its `<tt:name>` when both are missing; an
+    item with no `<tt:locations>` children has `[]`;
+  - `workplace` follows `<remoteStatus>`: `fully` → `remote`, `hybrid` →
+    `hybrid`, `onsite` → `onsite`; `none`, a missing tag or any other value
+    → `null` (inferred later from text);
+  - its `<tt:department>`, when not empty, goes to `tags` and
     `categoryHints`;
-  - its employment type, if any, goes to `employmentTypeHints`;
+  - `employmentTypeHints` is `[]` (the feed has no employment type);
   - its description goes to `descriptionHtml`.
 - **0001-AC3.** Given an item whose title and description are
   entity-encoded outside CDATA (`R&amp;D`, `&lt;p&gt;`), when it's mapped,
@@ -151,24 +170,63 @@ Ids are prefixed with the spec number; tests are named after them
 - **0001-AC13.** The README sources table has a Teamtailor row (kind,
   scope, minimum interval), and "Adding a company" names the Teamtailor
   URL form.
+- **0001-AC14.** Given a board with 230 roles, served 100 per page, when
+  the source runs, then it requests `jobs.rss?per_page=100&offset=0`,
+  `offset=100` and `offset=200`, stops after the third page (fewer than
+  100 items), and yields one `complete: true` feed with 230 jobs. Given a
+  role that shows up on two pages (a shift between requests), then it's
+  yielded once. Given a board with exactly 100 roles, then the request
+  for `offset=100` returns an empty channel and the feed is complete with
+  100 jobs.
+- **0001-AC15.** Given a board whose 10th page (`offset=900`) still holds
+  100 items, or any page of which fails or isn't a whole RSS document,
+  when the source runs, then that board is reported as a feed error and
+  none of its stored roles is closed (the pages already read are
+  discarded, never yielded as a complete board).
 
 ## Constraints
 
 - **Memory:** boards stream through `context.emit` like the other ATS
   sources; never hold every board at once. Parse items one by one; no XML
   library that builds a full DOM of every feed in memory.
-- **Requests:** one request per board per run (plus at most one retry), at
-  most `BOARD_CONCURRENCY` (4) at a time, through the shared helpers in
-  `sources/http.ts` (timeout and User-Agent).
+- **Requests:** one request per 100 roles of a board per run (each with
+  at most one retry), pages of a board one after the other, at most
+  `BOARD_CONCURRENCY` (4) boards at a time, through the shared helpers in
+  `sources/http.ts` (timeout and User-Agent). The seed list below is 9
+  requests a run.
 - **Terms:** only boards published by the employer itself; no recruiting
-  agencies in the seed list.
+  agencies in the seed list (Teamtailor hosts agency boards too, for
+  example `jomigo.teamtailor.com`). Teamtailor's published terms
+  (<https://www.teamtailor.com/en/terms-and-conditions/>, last update
+  May 2, 2026) bind its customers, not visitors of their career sites, and
+  say nothing about reading public feeds; robots.txt on career sites
+  (`career.teamtailor.com/robots.txt`, checked Dec 17, 2026) disallows
+  only `/app/`, `/messages/`, `/messenger/`, `/facebook/tab/` and
+  `/jobs/internal/`, not `/jobs.rss`. Every listing links to the
+  employer's own posting.
+- **Seed list** (open question 3), `TEAMTAILOR_BOARDS`, each checked by
+  hand on Dec 17, 2026 (feed items in brackets): `career` Teamtailor (12),
+  `lunar` Lunar (23), `anyfin` Anyfin (14), `qliro` Qliro (11), `tibber`
+  Tibber (9), `storytel` Storytel (5), `mynewsdesk` Mynewsdesk (4),
+  `hemnet` Hemnet (2), `epimindsab` Epiminds (2). Never list both a parent
+  account and one of its subsidiaries' boards (they share roles, see
+  0001-AC1).
 - **No new runtime dependency** unless the PR justifies it.
 
 ## Risks and rollback
 
-- *The RSS feed may not list every open role* (paging, a cap). Then
-  `complete: true` would close roles that are still open. This is the main
-  risk, and why open question 1 must be answered first.
+- *The RSS feed may not list every open role.* It does cap at 100 items
+  without parameters (open question 1), so a board read in one request
+  would close every role past the 100th. 0001-AC14 pages it, and
+  0001-AC15 refuses to call a board complete when paging fails or hits
+  its limit. `per_page` and `offset` aren't documented by Teamtailor; if
+  they ever stop working, a board over 100 roles silently looks capped at
+  100 and loses roles. The drop guard only catches that for boards that
+  shrink below half (0001-AC5).
+- *A role removed between two page requests* shifts later items back by
+  one, so one role can be missed in that run and closed; it reopens at
+  the next run. Pages are seconds apart and only boards over 100 roles
+  page at all, none of them in the seed list.
 - *A response that looks fine but holds no feed* (bot wall, maintenance
   page, redirect) would close every role of a small board if parsed as an
   empty feed. 0001-AC9 makes it a feed error instead.
@@ -179,23 +237,100 @@ Ids are prefixed with the spec number; tests are named after them
 
 ## Open questions
 
-- [ ] **1. Is `jobs.rss` complete?** Compare the item count with the roles
+All four were checked on Dec 17, 2026 with `curl` (User-Agent
+`job-radar-research`, about one request a second, about 60 requests in all) on
+12 boards with open roles (281 items) and 17 tokens that weren't boards.
+
+- [x] **1. Is `jobs.rss` complete?** Compare the item count with the roles
       on the career page for 3 boards of different sizes, including one with
       more than 50 roles. If it's capped, find the paging parameter or stop:
       a partial feed can't be `complete: true`.
-- [ ] **2. What does an item carry?** Full description or summary;
+      **Answer: no, it's capped at 100 items, but it pages.** Small and
+      medium boards match their career page exactly: `tibber` 9 items vs
+      "9 jobs" on `jobs.tibber.com/jobs`, `anyfin` 14 vs 14, `career`
+      (Teamtailor) 12 vs 12, `lunar` 23 vs "23 jobs" on
+      `jobs.lunar.app/jobs`. The large board `flatpay` shows "179 jobs" on
+      `jobs.flatpay.com/jobs`, but `flatpay.teamtailor.com/jobs.rss`
+      returned exactly 100 items. `?page=2`, `?page=3` and `?limit=200`
+      are ignored (the same 100 items); `?offset=100` returned the other 79
+      (no overlap, union = 179 ids); `?per_page=200` and `?per_page=1000`
+      returned all 179; `?per_page=50&offset=150` returned 29;
+      `?offset=200` returned a valid empty channel. Whether `per_page` has
+      its own ceiling above 179 couldn't be tested (no larger board was
+      found), so the design pages with `per_page=100` and `offset` instead
+      of trusting one big page (0001-AC14, 0001-AC15).
+- [x] **2. What does an item carry?** Full description or summary;
       location, remote/hybrid, department, employment type; the link's
       form (always `/jobs/{id}-…`?) and domain; **whether ids are unique
       across companies** (compare ids from several boards). This confirms
       0001-AC1 and 0001-AC2 or changes them before approval.
-- [ ] **3. Seed list:** 5 to 10 tech employers whose own board is
+      **Answer:**
+      - *Description:* the full posting, entity-encoded HTML (`&lt;p&gt;`),
+        no CDATA in any of the 281 items; median about 4,500 characters
+        after decoding (2,100 to 11,100 on employer boards). Titles are
+        entity-encoded too (`Hardware &amp; Software`). 0001-AC3 stands.
+      - *Workplace:* `<remoteStatus>` on every item, one of `none` (137),
+        `hybrid` (90), `onsite` (50) and `fully` (4). It's explicit, so
+        0001-AC2 now maps all three values instead of `remote` only.
+      - *Location:* `<tt:locations>` with `<tt:location>` children
+        (`<tt:name>`, `<tt:address>`, `<tt:zip>`, `<tt:city>`,
+        `<tt:country>`); 10 of 281 items had none.
+      - *Department:* `<tt:department>` on every item, empty on 9.
+        `<tt:role>` and `<tt:division>` also exist.
+      - *Employment type:* none in the feed; 0001-AC2 now says `[]`.
+      - *Date:* `<pubDate>` on every item (`Fri, 04 Dec 2026 22:43:09
+        +0100`).
+      - *Link:* always `https://{host}/jobs/{id}-{slug}` (281 of 281), but
+        the host is usually the employer's own career domain, not
+        `{token}.teamtailor.com`: 8 of the 12 boards with items link to
+        domains like `jobs.tibber.com`, `career.anyfin.com` or
+        `jobs.lunar.app`; `flatpay` links to six country domains
+        (`jobs.flatpay.de`, `.fr`, …) and to another Teamtailor board,
+        `flatpayus-demo.teamtailor.com`. Links are used as published (as
+        the non-goals already say).
+      - *Ids:* 281 numeric ids from 12 boards, no collision; they look like
+        one global sequence (2,059,180 to 8,906,660). **But the same role
+        can be in two boards' feeds:** `flatpay` is a parent account whose
+        feed carries `<company_name>`/`<company_uuid>` per item and
+        includes the 6 roles of `flatpayus-demo.teamtailor.com`, whose own
+        feed lists those same 6 ids. A bare id would make the two boards
+        fight over one row, so 0001-AC1 now uses `{token}:{id}`. Each item
+        also has a `<guid>` UUID (281 unique), not needed.
+- [x] **3. Seed list:** 5 to 10 tech employers whose own board is
       `{company}.teamtailor.com`, each checked by hand.
-- [ ] **4. Rate limits or bot protection** on the feed at one request per
+      **Answer:** 9 boards, listed under Constraints, all returning items
+      on Dec 17, 2026: Teamtailor, Lunar, Anyfin, Qliro, Tibber, Storytel,
+      Mynewsdesk, Hemnet, Epiminds (82 items in all, tech and
+      non-tech; the pipeline drops the non-tech ones). Left out:
+      `jomigo` (a recruiting agency: "Candidates for new job
+      opportunities", roles "for leading energy solutions company"),
+      `flatpay` (mostly sales roles, and its US roles link to a board
+      named `flatpayus-demo`), `kambi` (betting software), `na-kd` (a
+      fashion retailer, and an empty feed today). Other guesses
+      (`mentimeter`, `kry`, `voi`, `epidemicsound`, `tink`, `pleo`,
+      `trustly`, `sana`, `einride`, `legora`, …) answered 404: they
+      aren't on Teamtailor or use another token.
+- [x] **4. Rate limits or bot protection** on the feed at one request per
       board twice a day, and **what a deactivated or unknown board
       returns** (404, or a redirect to another page). This decides whether
       it reaches 0001-AC7 or 0001-AC9. Also: can a board redirect to
       another company's feed (a rename or merger)? If so, the adapter must
       check that the final URL's host is still `{token}.teamtailor.com`.
+      **Answer:** no rate limiting or bot wall seen in about 60 requests at
+      about one a second: plain `nginx`, no CDN challenge, no
+      `RateLimit`/`Retry-After` headers, `cache-control: max-age=5`, and
+      an empty User-Agent got the feed too. An unknown token (`kry`,
+      `voi`, …) answers **404** with a small HTML page ("Oops! 404.
+      There's nothing here."), so it reaches 0001-AC7 as `gone`. A board
+      with no open roles (`na-kd`) answers 200 with a valid, empty channel
+      (a complete, empty board, as 0001-AC9b says). `jobs.rss` on
+      `{token}.teamtailor.com` never redirected, even for boards whose
+      `/jobs` page redirects to a custom domain (`lunar` →
+      `jobs.lunar.app`); `http://` redirects to `https://` on the same
+      host, and the token is case-insensitive (`LUNAR` → 200). A rename
+      or merger couldn't be observed. So no host check is added; any
+      redirect to another page that doesn't serve a whole RSS document is
+      already a feed error (0001-AC9).
 
 ## Verification
 
@@ -219,3 +354,5 @@ follow-up docs PR fills the post-deploy rows.
 | 0001-AC12 | |
 | 0001-AC12 [post-deploy] | |
 | 0001-AC13 | |
+| 0001-AC14 | |
+| 0001-AC15 | |
