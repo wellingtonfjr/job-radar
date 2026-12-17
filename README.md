@@ -256,13 +256,13 @@ the branch must be up to date with `master` before merging:
 | Typecheck, lint, tests, build | [CI](.github/workflows/ci.yml) | yes | any of them fails |
 | Coverage floor | CI, `npm run test:coverage` | yes | coverage drops under the thresholds in `backend/vitest.config.ts` and `frontend/vite.config.ts` (set a couple of points under the current value; raise them, never lower them) |
 | Dependency audit | CI, `npm audit --omit=dev --audit-level=high` | yes | a runtime dependency has a known high or critical vulnerability |
-| Commit messages | CI `commits` job, [`scripts/check-commits.sh`](scripts/check-commits.sh) | yes | a commit isn't a Conventional Commit or carries AI attribution |
-| Static analysis | [CodeQL](.github/workflows/codeql.yml), also weekly | yes | the `analyze` job fails, or CodeQL reports a high or critical security alert or an error-level alert |
+| Commit messages | CI `commits` job, [`scripts/check-commits.sh`](scripts/check-commits.sh) | yes | a commit isn't a Conventional Commit or carries AI attribution, or the guard hook's test cases fail |
+| Static analysis | [CodeQL](.github/workflows/codeql.yml), also weekly | yes | the `analyze` job fails, or the PR introduces a new CodeQL alert of high or critical security severity or error level (alerts already on `master`, e.g. from the weekly scan, don't block; they show in the Security tab) |
 | Secret scanning | GitHub, with push protection | blocks the push | a push contains a known secret format |
 
 Dependabot opens pull requests for version updates and, with security
-updates on, for vulnerable dependencies as soon as an advisory is
-published. Its pull requests go through the same gates and the reviewer
+updates on, for vulnerable dependencies when an advisory with a fixed
+version affects one. Its pull requests go through the same gates and the reviewer
 like any other.
 
 Claude Code sessions also run [`.claude/hooks/guard-bash.sh`](.claude/hooks/guard-bash.sh)
