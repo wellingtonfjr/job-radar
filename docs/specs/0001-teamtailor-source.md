@@ -219,10 +219,13 @@ Ids are prefixed with the spec number; tests are named after them
   without parameters (open question 1), so a board read in one request
   would close every role past the 100th. 0001-AC14 pages it, and
   0001-AC15 refuses to call a board complete when paging fails or hits
-  its limit. `per_page` and `offset` aren't documented by Teamtailor; if
-  they ever stop working, a board over 100 roles silently looks capped at
-  100 and loses roles. The drop guard only catches that for boards that
-  shrink below half (0001-AC5).
+  its limit. `per_page` and `offset` aren't documented by Teamtailor. If
+  `offset` stops working, a board of 100 or more roles returns the same
+  full page every time, hits the page limit and becomes a feed error
+  (0001-AC15), so nothing closes. If the server starts capping pages below
+  100, the first page looks like the last one and the roles past it are
+  closed; the drop guard only catches that when the board shrinks below
+  half (0001-AC5).
 - *A role removed between two page requests* shifts later items back by
   one, so one role can be missed in that run and closed; it reopens at
   the next run. Pages are seconds apart and only boards over 100 roles
@@ -230,8 +233,6 @@ Ids are prefixed with the spec number; tests are named after them
 - *A response that looks fine but holds no feed* (bot wall, maintenance
   page, redirect) would close every role of a small board if parsed as an
   empty feed. 0001-AC9 makes it a feed error instead.
-- *Description quality:* if the feed carries only a summary, salary and
-  skill extraction get less to work with. Acceptable, but noted in the PR.
 - *Rollback:* remove the source from `sources/index.ts`; its open roles
   close at the next cycle (`retireRemovedSources`).
 
