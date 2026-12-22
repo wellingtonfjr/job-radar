@@ -173,8 +173,8 @@ Ids are prefixed with the spec number; tests are named after them
   look shrunk to the drop guard. The adapter sets no `skipped`, since it
   filters nothing itself.
 - **0001-AC11.** Given a role on Teamtailor published in the last 60
-  days that also appears on a job board, when both are ingested, then the listing shows the Teamtailor
-  copy and "Apply" goes to that item's link (`url` in 0001-AC1).
+  days that also appears on a job board, when both are ingested, then the
+  listing shows the Teamtailor copy and "Apply" goes to that item's link (`url` in 0001-AC1).
 - **0001-AC12.** Given the seed list, when
   `npm run ingest -- --force teamtailor` runs locally, then every board is
   read without errors, and `/api/stats` lists `teamtailor` with
@@ -189,18 +189,18 @@ Ids are prefixed with the spec number; tests are named after them
 - **0001-AC14.** Given a board with 230 roles, served 100 per page, when
   the source runs, then it requests `jobs.rss?per_page=100` with
   `offset=0`, `100`, `200` and `230`, stops at the empty fourth page, and
-  yields one `complete: true` feed with 230 jobs. The same board gives the
-  same 230 jobs when:
-  - the server returns only 20 items per page for a board of 60 roles
-    (then `offset=0`, `20`, `40` and `60`, and 60 jobs);
-  - one item on the first page is malformed (the next request is still
-    `offset=100`, and 229 jobs are yielded);
-  - a role shows up on two pages because of a shift between requests (it's
-    yielded once).
+  yields one `complete: true` feed with 230 jobs. Also:
+  - given one malformed item on that board's first page, then the next
+    request is still `offset=100` and the feed is complete with 229 jobs;
+  - given a role that shows up on two pages next to new ones (a shift
+    between requests), then it's yielded once;
+  - given a board with 60 roles and a server that returns only 20 items per
+    page, then it requests `offset=0`, `20`, `40` and `60` and the feed is
+    complete with 60 jobs.
 - **0001-AC15.** Given a board whose 10th page still has items, or that
   returns a page with items but no new id (for example `offset` ignored),
-  or any page of which fails or isn't a whole RSS document, when the source runs, then that board is reported as a feed error and
-  none of its stored roles is closed (the pages already read are
+  or any page of which fails or isn't a whole RSS document, when the
+  source runs, then that board is reported as a feed error and none of its stored roles is closed (the pages already read are
   discarded, never yielded as a complete board).
 
 ## Constraints
@@ -247,8 +247,8 @@ Ids are prefixed with the spec number; tests are named after them
 - *A role published between two page requests* can make the last page
   repeat one known role and nothing else, which reads as a feed error. It
   closes nothing and the next run recovers.
-- *A role removed between two page requests* of a board over 100 roles shifts later items back by
-  one, so one role can be missed in that run and closed; it reopens at
+- *A role removed between two page requests* of a board over 100 roles
+  shifts later items back by one, so one role can be missed in that run and closed; it reopens at
   the next run. No board in the seed list is that large.
 - *Older roles hide job-board copies.* A tech role over 60 days old isn't
   stored, but its fingerprint is remembered (`aged_fingerprints`) and
