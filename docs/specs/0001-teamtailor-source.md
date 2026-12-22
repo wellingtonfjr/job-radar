@@ -51,13 +51,25 @@ Teamtailor boards themselves.
 - Endpoint per company: `https://{token}.teamtailor.com/jobs.rss`
   (checked Oct 28, 2026 on a sample site: 16 items). **Without parameters
   it returns at most 100 items** (open question 1), so the adapter pages
-  it: `jobs.rss?per_page=100&offset={0, 100, 200, …}`, one page after the
-  other, until a page holds fewer than 100 items. Items are de-duplicated
-  by id across pages (a role published between two requests shifts the
-  offsets). At most 10 pages (1,000 roles) per board: if the 10th page is
-  still full, the board is reported as a feed error rather than read as
-  complete. A page past the end is a valid, empty channel, which ends the
-  loop normally. The feed is XML, so the
+  it: `jobs.rss?per_page=100&offset={n}`, one page after the other with a
+  1 second pause between them (injectable, so tests don't wait):
+  - `offset` starts at 0 and advances by the number of raw `<item>`
+    elements received, counted before any item is skipped or
+    de-duplicated.
+  - The board is complete only when a page comes back as a valid, empty
+    channel. A short page doesn't end the loop: if Teamtailor starts
+    capping pages below 100, the rest is still read.
+  - Items are de-duplicated by id across pages (a role published between
+    two requests shifts the offsets).
+  - A page that has items but adds no new id is a feed error: it's what an
+    ignored `offset` looks like.
+  - At most 10 pages per board. If the 10th still has items, the board is a
+    feed error rather than read as complete (so about 900 roles at most).
+
+  This is an exception to the invariant in `backend/CLAUDE.md` that paged
+  feeds return `complete: false`: here the empty page is the proof that the
+  whole board was read. The implementing PR adds the exception there.
+- The feed is XML, so the
   adapter needs a small, dependency-free RSS item parser:
   - It first checks that the response is a whole RSS document: an `<rss>`
     root with a `<channel>`, both closed (`</channel>`, `</rss>`), so a
@@ -101,7 +113,9 @@ Ids are prefixed with the spec number; tests are named after them
     companies, but one role can be listed by two boards (a parent account
     lists its subsidiaries' roles, open question 2); rows are keyed by
     `(source, external_id)`, so a bare id would make those two boards
-    overwrite and close each other's role;
+    overwrite and close each other's role. With the prefix, listing both
+    boards would show the role twice instead, hence the seed list rule
+    under Constraints;
   - `title`;
   - `company`: the name in `companies.ts`;
   - `url`: the item's link, as published;
@@ -112,7 +126,8 @@ Ids are prefixed with the spec number; tests are named after them
     item with no `<tt:locations>` children has `[]`;
   - `workplace` follows `<remoteStatus>`: `fully` → `remote`, `hybrid` →
     `hybrid`, `onsite` → `onsite`; `none`, a missing tag or any other value
-    → `null` (inferred later from text);
+    → `null`. `inferWorkplace` then decides from the locations and title,
+    and defaults to on-site;
   - its `<tt:department>`, when not empty, goes to `tags` and
     `categoryHints`;
   - `employmentTypeHints` is `[]` (the feed has no employment type);
@@ -150,14 +165,15 @@ Ids are prefixed with the spec number; tests are named after them
 - **0001-AC9b.** Given a valid RSS channel where one item has no link, no
   title or no numeric id in its link, or is malformed, when it's parsed,
   then that item is skipped, the rest of the board is kept, and no
-  exception escapes the adapter. A valid channel with zero items is a
-  complete, empty board.
+  exception escapes the adapter. Given a board where every item is
+  skipped, then it's a feed error, not an empty board. A valid channel
+  with zero items at `offset=0` is a complete, empty board.
 - **0001-AC10.** Given a non-tech item (for example "Account Executive"),
   when it's ingested, then it isn't stored and it doesn't make the board
   look shrunk to the drop guard. The adapter sets no `skipped`, since it
   filters nothing itself.
-- **0001-AC11.** Given a role on Teamtailor that also appears on a job
-  board, when both are ingested, then the listing shows the Teamtailor
+- **0001-AC11.** Given a role on Teamtailor published in the last 60
+  days that also appears on a job board, when both are ingested, then the listing shows the Teamtailor
   copy and "Apply" goes to that item's link (`url` in 0001-AC1).
 - **0001-AC12.** Given the seed list, when
   `npm run ingest -- --force teamtailor` runs locally, then every board is
@@ -171,16 +187,19 @@ Ids are prefixed with the spec number; tests are named after them
   scope, minimum interval), and "Adding a company" names the Teamtailor
   URL form.
 - **0001-AC14.** Given a board with 230 roles, served 100 per page, when
-  the source runs, then it requests `jobs.rss?per_page=100&offset=0`,
-  `offset=100` and `offset=200`, stops after the third page (fewer than
-  100 items), and yields one `complete: true` feed with 230 jobs. Given a
-  role that shows up on two pages (a shift between requests), then it's
-  yielded once. Given a board with exactly 100 roles, then the request
-  for `offset=100` returns an empty channel and the feed is complete with
-  100 jobs.
-- **0001-AC15.** Given a board whose 10th page (`offset=900`) still holds
-  100 items, or any page of which fails or isn't a whole RSS document,
-  when the source runs, then that board is reported as a feed error and
+  the source runs, then it requests `jobs.rss?per_page=100` with
+  `offset=0`, `100`, `200` and `230`, stops at the empty fourth page, and
+  yields one `complete: true` feed with 230 jobs. The same board gives the
+  same 230 jobs when:
+  - the server returns only 20 items per page for a board of 60 roles
+    (then `offset=0`, `20`, `40` and `60`, and 60 jobs);
+  - one item on the first page is malformed (the next request is still
+    `offset=100`, and 229 jobs are yielded);
+  - a role shows up on two pages because of a shift between requests (it's
+    yielded once).
+- **0001-AC15.** Given a board whose 10th page still has items, or that
+  returns a page with items but no new id (for example `offset` ignored),
+  or any page of which fails or isn't a whole RSS document, when the source runs, then that board is reported as a feed error and
   none of its stored roles is closed (the pages already read are
   discarded, never yielded as a complete board).
 
@@ -189,11 +208,12 @@ Ids are prefixed with the spec number; tests are named after them
 - **Memory:** boards stream through `context.emit` like the other ATS
   sources; never hold every board at once. Parse items one by one; no XML
   library that builds a full DOM of every feed in memory.
-- **Requests:** one request per 100 roles of a board per run (each with
-  at most one retry), pages of a board one after the other, at most
+- **Requests:** per board and run, one request per page plus one for the
+  empty page that ends it (each with at most one retry), pages of a board
+  one after the other with a 1 second pause, at most
   `BOARD_CONCURRENCY` (4) boards at a time, through the shared helpers in
-  `sources/http.ts` (timeout and User-Agent). The seed list below is 9
-  requests a run.
+  `sources/http.ts` (timeout and User-Agent). The seed list below is 18
+  requests a run, 36 a day.
 - **Terms:** only boards published by the employer itself; no recruiting
   agencies in the seed list (Teamtailor hosts agency boards too, for
   example `jomigo.teamtailor.com`). Teamtailor's published terms
@@ -220,21 +240,49 @@ Ids are prefixed with the spec number; tests are named after them
   would close every role past the 100th. 0001-AC14 pages it, and
   0001-AC15 refuses to call a board complete when paging fails or hits
   its limit. `per_page` and `offset` aren't documented by Teamtailor. If
-  `offset` stops working, a board of 100 or more roles returns the same
-  full page every time, hits the page limit and becomes a feed error
-  (0001-AC15), so nothing closes. If the server starts capping pages below
-  100, the first page looks like the last one and the roles past it are
-  closed; the drop guard only catches that when the board shrinks below
-  half (0001-AC5).
-- *A role removed between two page requests* shifts later items back by
+  `offset` stops working, the second page repeats the first and every
+  board becomes a feed error (0001-AC15): nothing closes, and the errors
+  show in `/api/stats`. If `per_page` is ignored or capped lower, the loop
+  still reads until the empty page (0001-AC14).
+- *A role published between two page requests* can make the last page
+  repeat one known role and nothing else, which reads as a feed error. It
+  closes nothing and the next run recovers.
+- *A role removed between two page requests* of a board over 100 roles shifts later items back by
   one, so one role can be missed in that run and closed; it reopens at
-  the next run. Pages are seconds apart and only boards over 100 roles
-  page at all, none of them in the seed list.
+  the next run. No board in the seed list is that large.
+- *Older roles hide job-board copies.* A tech role over 60 days old isn't
+  stored, but its fingerprint is remembered (`aged_fingerprints`) and
+  job-board copies of it are hidden. That's intended, and it means the
+  source can also remove listings shown today: 15 of the 37 tech roles
+  below are that old. How many have a job-board copy wasn't measured.
 - *A response that looks fine but holds no feed* (bot wall, maintenance
   page, redirect) would close every role of a small board if parsed as an
   empty feed. 0001-AC9 makes it a feed error instead.
 - *Rollback:* remove the source from `sources/index.ts`; its open roles
   close at the next cycle (`retireRemovedSources`).
+
+## Expected yield
+
+Measured on Dec 22, 2026 by running the live seed feeds through the
+repo's own `normalizeJob`. The last column is what would be stored.
+
+| Board | Items | Tech | Tech, last 60 days |
+| --- | --- | --- | --- |
+| `lunar` | 26 | 13 | 8 |
+| `anyfin` | 13 | 8 | 5 |
+| `storytel` | 6 | 3 | 3 |
+| `career` | 13 | 3 | 2 |
+| `qliro` | 11 | 5 | 2 |
+| `tibber` | 6 | 3 | 2 |
+| `mynewsdesk` | 4 | 0 | 0 |
+| `hemnet` | 2 | 0 | 0 |
+| `epimindsab` | 2 | 2 | 0 |
+| **Total** | **83** | **37** | **22** |
+
+Of the 22, 10 are hybrid, 12 on-site (some only by default, see 0001-AC2)
+and **none is remote**. The site had about 9,000 open roles that day, so
+this seed list adds about 0.2%. The case for the source rests on a larger
+list, or on wanting Nordic employers.
 
 ## Open questions
 
@@ -258,8 +306,9 @@ All four were checked on Dec 17, 2026 with `curl` (User-Agent
       returned all 179; `?per_page=50&offset=150` returned 29;
       `?offset=200` returned a valid empty channel. Whether `per_page` has
       its own ceiling above 179 couldn't be tested (no larger board was
-      found), so the design pages with `per_page=100` and `offset` instead
-      of trusting one big page (0001-AC14, 0001-AC15).
+      found), so the design pages with
+      `per_page=100` and `offset` until an empty page instead of trusting
+      one big page (0001-AC14, 0001-AC15).
 - [x] **2. What does an item carry?** Full description or summary;
       location, remote/hybrid, department, employment type; the link's
       form (always `/jobs/{id}-…`?) and domain; **whether ids are unique

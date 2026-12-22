@@ -18,7 +18,7 @@ boards themselves.
 
 The evidence below (Dec 17, 2026) says the source works technically and is
 allowed, but its yield for this product is small: across 8 tech employers,
-99 open roles are in Personio's `it_software` category, and only 10 of
+94 open roles are in Personio's `it_software` category, and only 10 of
 them were created in the last 60 days, so only those would survive the
 listing age cap (`MAX_LISTING_AGE_DAYS` in `ingestion/pipeline.ts`).
 Almost all are German-language roles located in Germany. See "Is it worth
@@ -61,7 +61,7 @@ a second, 58 requests in total) on Dec 17, 2026.
 | `?language=en` (codecentric) | Same 15 positions, but **every description dropped** (no translation): don't send it |
 | Headers | CloudFront, `cache-control: public, s-maxage=3600`; no rate-limit headers, no bot wall, no redirects seen |
 
-**Feed contents** (386 positions across 10 boards):
+**Feed contents** (386 positions across 11 boards):
 
 - `id`: numeric, looks like one global sequence (`2919702`, `2844733`…).
   **No id repeats across boards** (386 ids, 0 collisions).
@@ -180,8 +180,8 @@ boards `tado`, `tng`, `celus`.
   - `locations`: `office` then each `additionalOffices/office`, without
     duplicates and without the pseudo-offices `Remote` and `Hybrid`.
   - `workplace`: `remote` when an office is `Remote` (case-insensitive),
-    else `hybrid` when one is `Hybrid`, else `null` (inferred later from
-    text).
+    else `hybrid` when one is `Hybrid`, else `null` (`inferWorkplace` then
+    decides from the locations and title, and defaults to on-site).
   - `tags`: `department` and each `keywords` entry (trimmed, non-empty).
     `categoryHints`: `department` and `occupationCategory`.
   - `employmentTypeHints`: `employmentType` and `schedule`, with `_` and
@@ -191,7 +191,9 @@ boards `tado`, `tng`, `celus`.
     an empty string.
   - `salary`: from `salaryInformation` when `min` or `max` parses as a
     number: `currency` = `currencyCode`, `period` = `normalizePeriod(type)`
-    (`yearly` → `year`, `hourly` → `hour`), else `null`.
+    (`yearly` → `year`, `hourly` → `hour`). `salary` is `null` when neither
+    amount parses or the period isn't recognized: a guessed period would
+    store a wrong amount.
   - `postedAt`: `createdAt` as ISO 8601 UTC, or `null` if missing or
     invalid.
 - `PERSONIO_BOARDS: CompanyBoard[]` in `companies.ts` with the seed table
@@ -233,7 +235,8 @@ Ids are prefixed with the spec number; tests are named after them
 - **0002-AC6.** Given a `salaryInformation` with `min` 70000.00, `max`
   80000.00, `currencyCode` EUR and `type` yearly, when it's mapped, then
   `salary` is `{ min: 70000, max: 80000, currency: "EUR", period: "year" }`.
-  Without `salaryInformation`, `salary` is `null`.
+  Without `salaryInformation`, or with a `type` that `normalizePeriod`
+  doesn't recognize, `salary` is `null`.
 - **0002-AC7.** Given text outside CDATA with entities (`R&amp;D`), when
   it's mapped, then it's `R&D`, decoded once. Given CDATA content, it's kept
   verbatim (a literal `&lt;div&gt;` in a CDATA description stays
@@ -267,8 +270,8 @@ Ids are prefixed with the spec number; tests are named after them
 - **0002-AC15.** Given a non-tech position ("Account Executive"), when it's
   ingested, then it isn't stored and it doesn't make the board look shrunk
   to the drop guard. The adapter sets no `skipped`.
-- **0002-AC16.** Given a role on Personio that also appears on a job
-  board, when both are ingested, then the listing shows the Personio copy
+- **0002-AC16.** Given a role on Personio published in the last 60
+  days that also appears on a job board, when both are ingested, then the listing shows the Personio copy
   and "Apply" goes to its `url`.
 - **0002-AC17.** The adapter requests exactly
   `https://{token}.jobs.personio.de/xml` per board (no query string), at
@@ -305,17 +308,23 @@ Ids are prefixed with the spec number; tests are named after them
 
 ## Risks and rollback
 
-- *Low yield.* The 60-day cap stores about 10 of the 99 IT roles in the
+- *Low yield.* The 60-day cap stores about 10 of the 94 IT roles in the
   seed boards today; the rest are older evergreen postings. Mostly German,
   on-site in Germany. Measured, not a bug; see "Is it worth it".
+- *Older roles hide job-board copies.* A tech role over 60 days old isn't
+  stored, but its fingerprint is remembered (`aged_fingerprints`) and
+  job-board copies of it are hidden. That's intended, but with about 84
+  such roles in the seed boards, matching Arbeitnow listings shown today
+  would disappear, so the net gain could be under 10 or even negative. How
+  many match wasn't measured.
 - *A response that looks fine but holds no feed* (maintenance page,
   truncated body) would close every role of a small board if parsed as
   empty. 0002-AC13 makes it a feed error instead.
 - *Personio changes the feed* (the root is still the legacy `workzag-jobs`
   name). A renamed root makes every board a feed error (0002-AC13), so
   nothing closes and the error count shows it in `/api/stats`.
-- *Empty descriptions* (Personio's own board pattern) would leave salary
-  and remote parsing with only the title; that board stays out of the seed
+- *Empty descriptions* (Personio's own board pattern) would leave salary and
+  skill extraction with only the title; that board stays out of the seed
   list until open question 2 is answered.
 - *Rollback:* remove the source from `sources/index.ts`; its open roles
   close at the next cycle (`retireRemovedSources`).
@@ -333,7 +342,8 @@ Ids are prefixed with the spec number; tests are named after them
       title-only roles, or left out? Proposed: left out.
 - [ ] **3. Evergreen roles and the age cap.** `createdAt` is the creation
       date; open roles from 2018 are still listed and would never be
-      stored. Keep `postedAt` = `createdAt` (honest, low yield), or set
+      stored. Keep `postedAt` = `createdAt` (honest, low yield, and old roles hide
+      their job-board copies, see Risks), or set
       `postedAt` to `null` so first-seen time is used instead? The second
       contradicts the product's "no old listings" promise, so the proposed
       answer is the first; a person decides.
@@ -344,7 +354,7 @@ Ids are prefixed with the spec number; tests are named after them
 - [x] **Is the feed complete?** Yes: same count as the career page for
       codecentric (15) and zollsoft (66); no paging; 132 positions in one
       response.
-- [x] **Are ids unique across companies?** Yes: 386 ids over 10 boards, no
+- [x] **Are ids unique across companies?** Yes: 386 ids over 11 boards, no
       repeats; plain `id` is the `externalId`.
 - [x] **`.de` vs `.com`, language:** same positions on both hosts; read
       `.de`. `?language=en` drops untranslated descriptions; send no
@@ -356,8 +366,8 @@ Ids are prefixed with the spec number; tests are named after them
 
 The source is allowed (pending open question 1), simple and cheap: one
 small XML request per board, 16 a day. But today it would add about 10
-tech roles, nearly all German-language and on-site in Germany, for an
-audience that filters mostly by remote work and Brazil. Recommended: keep
+tech roles, nearly all German-language and on-site in Germany, and it
+could hide more job-board listings than that (see Risks). Recommended: keep
 this spec as a Draft and implement it only if a curated list with a better
 yield turns up (for example via Personio links found in Arbeitnow
 descriptions), or after Teamtailor (0001) ships and its parser can be
