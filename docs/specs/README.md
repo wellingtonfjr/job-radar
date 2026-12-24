@@ -60,3 +60,4 @@ too, criterion by criterion.
 ## Index
 
 - [0001 Teamtailor source](0001-teamtailor-source.md)
+- [0002 Personio source](0002-personio-source.md)
