@@ -72,8 +72,8 @@ With no saved profile, the form starts from the listing's filters: skills
 (the first becomes `mustHave`, the next five `niceToHave`), seniority,
 country, workplace and minimum salary, each cut to its limit, dropping
 skills we don't know. They're handed over in memory, never in the URL, so
-opening `/matches` directly or reloading before saving starts with an empty
-form. Languages start as English plus the site's language. `families` and
+opening `/matches` directly or reloading before sending the form starts with
+an empty one. Sending the form saves the profile. Languages start as English plus the site's language. `families` and
 `city` are never prefilled, and neither is anything from the search text
 `q`: the person picks at least one family before the first search.
 
@@ -87,8 +87,8 @@ history. It writes nothing and sends `Cache-Control: no-store`.
   (`backend/src/api/reports.ts`).
 - The app has no JSON body parser today. This route gets its own, with a
   10 KB limit, after the content type check. No other route changes.
-- It has its own limit of 20 requests a minute per visitor, on top of the
-  API's.
+- It has its own limit of 20 requests a minute per IP, on top of the API's.
+  It's a setting like the other limits, since mobile users can share an IP.
 
 The response is `{ matches: [{ job, score, reasons, cautions }], capped }`,
 where `job` has the listing's shape. Reasons and cautions are
@@ -96,14 +96,14 @@ where `job` has the listing's shape. Reasons and cautions are
 
 | Reason | Value | When |
 | --- | --- | --- |
-| `family` | family id | the title names a profile family |
+| `family` | family ids | the profile families the title names, in table order |
 | `level` | seniority | the role's level is known |
 | `title_skills` | skill names | profile skills in the title |
 | `posting_skills` | skill names | profile skills in the posting but not in the title |
 | `country` | country code | the country is listed |
 | `worldwide` | none | eligible through the worldwide rule |
-| `city` | the location text that matched | hybrid and on-site roles |
-| `salary` | none | the salary rule was checked and passed |
+| `city` | the first location that matched | hybrid and on-site roles |
+| `salary` | none | the profile has a minimum and the role's converted salary meets it |
 
 | Caution | Value | When |
 | --- | --- | --- |
@@ -122,7 +122,8 @@ descriptions; the rest runs row by row.
 
 **Reading a title.** Titles are lowercased, stripped of accents and of
 `(a)`, `(o)`. The **role part** is what comes before the first comma,
-spaced dash, `|` or parenthesis, as in `classifyCategory`.
+spaced dash, spaced `|` or parenthesis, as in `classifyCategory`. If that
+leaves nothing, it's the whole title.
 
 1. A role whose category isn't software-development, ai-ml, data, devops,
    security, qa, product or design names no family and isn't generic.
@@ -183,9 +184,9 @@ study a threshold hardly changed the result:
 | Family named in the title (generic title) | 30 (10) |
 | Level known | 20 |
 | At least one profile skill in the title | 20 |
-| Each profile skill in the posting after the first | 5, up to 15 |
+| Each profile skill in the role's stored `skills` (title included) after the first | 5, up to 15 |
 | Country listed (worldwide) | 10 (5) |
-| Salary published | 5 |
+| Published salary we can convert to USD | 5 |
 | Apply goes to the employer (`applyDirect`) | 5 |
 | Each `other_skills` entry | -15, down to -30 |
 
@@ -217,7 +218,9 @@ Three new events, never with the profile or the role's id:
 
 - `matches_viewed`, once per answer shown: `results`, `capped`.
 - `match_feedback`, once per role and browser, on the first "Good match" or
-  "Not for me" click: `verdict`. Undoing or changing it sends nothing.
+  "Not for me" click: `verdict`. Undoing or changing it sends nothing, and
+  the browser remembers that it was sent. So a changed vote counts as the
+  first one, which is accepted.
 - `match_feedback_reason`, once per role, if a reason is picked: `reason`.
 
 ## Evidence
@@ -233,7 +236,9 @@ over the public API (roles posted in the last 30 days):
 | Mid or senior DevOps, Portugal, remote (Kubernetes or Terraform) | 208 | 1 | 3 | 7 |
 | Mid or senior product designer, Brazil, remote (Figma) | 28 | 1 | 3 | 5 |
 
-The pool is what category, country and work mode return today. By title
+The pool is what category, country and work mode return today: data for the
+analyst, design for the designer, devops plus software-development for DevOps,
+and software-development for the other two. By title
 only, the React list looks right except for a few borderline roles: three
 pair React with Java or .NET, and two are "forward deployed" AI roles.
 Limits: it was a holiday week, the rules were tuned on this same data, and
@@ -252,7 +257,6 @@ the real test.
   (no family, a skill we don't know, hybrid without a city…), then 400 naming
   the field, without echoing its value. Given a 21st request within a minute
   from one visitor, then 429.
-
 - **0003-AC3.** Given a closed role, a non-canonical copy, a role first seen
   31 days ago, and a role first seen today but published 31 days ago, then
   none is returned. Given an undated role first seen today, then it can be.
@@ -276,6 +280,7 @@ the real test.
   | Senior Software Engineer | none | yes |
   | Senior React Engineer | none | yes |
   | Software Engineer, Infrastructure | none | yes |
+  | (Senior) Software Engineer | none | yes |
   | Engineering Manager | none | no |
   | Product Marketing Manager, Infrastructure | none | no |
   | Account Executive, Security | none | no |
@@ -294,7 +299,6 @@ the real test.
   unknown level can match, with the caution `level_unknown`, and a junior
   one can't. Given a profile with junior, or with only lead or executive,
   then an unknown level never matches.
-
 - **0003-AC9.** Given a minimum of 100,000 USD a year, then a role whose
   maximum is 90,000 isn't returned, one paying 80,000 to 120,000 can be, and
   one without a salary, or in a currency we can't convert, can be, with the
@@ -317,14 +321,12 @@ the real test.
   leaves the list, stays hidden after a reload, and can be undone. "Good
   match" marks the role, survives a reload and can be undone. Each sends the
   events exactly as described under Analytics.
-
 - **0003-AC15.** Given filters on the listing and no saved profile, when the
   person follows the link to `/matches`, then the form is prefilled as
   described under Profile, the URL has no query string, and nothing is
   requested until a family is chosen and the form is sent. Given a direct
   visit without a saved profile, then the form is empty. Given a saved
   profile, then that one is used and the matches load.
-
 - **0003-AC16.** Given no matches, then the page says there are none in the
   last 30 days and suggests what to widen, without showing roles that failed
   a rule. Given `capped`, then it says there may be more. Each answer shown
@@ -340,7 +342,8 @@ the real test.
   **[post-deploy]** `/api/matches` answers in under 1 second on production
   for the 5 profiles, and memory stays within its usual range.
 - **0003-AC19.** The README covers the page, the endpoint, the rules and the
-  three events, and `frontend/CLAUDE.md` lists the new route.
+  three events. `frontend/CLAUDE.md` lists the new route and says this page's
+  text lives in its own dictionary.
 
 ## Constraints
 
@@ -373,15 +376,16 @@ the real test.
   matcher then leaves out. Accepted for now.
 - *Skills the title reader misses.* `extractSkills` doesn't see "Go" in
   "Senior Go Engineer", so that title passes only on the posting's skills.
-
 - *Rollback:* remove the route and the endpoint. There's no migration;
   what's left is two unused `localStorage` keys.
 
 ## Open questions
 
 - [ ] **1. Leave out roles whose eligibility we can't confirm?** Proposed:
-      yes. For the React profile this rule removed 53 of the 302 roles in
-      the pool, the clearest source of wrong matches in the study.
+      yes. For the React profile 75 of the 302 roles in the pool fail
+      this rule on its own, 53 of them senior or with no level. It was the
+      clearest source of wrong matches in the study, but some of the 75 are
+      probably open to Brazil and just don't say so.
 - [ ] **2. Who labels the set for 0003-AC13, and when?** Proposed: the
       owner, about 120 pairs, once the matcher is written and before the
       implementing PR is merged. The steps are under Verification.
@@ -392,16 +396,22 @@ the real test.
 **The labelled set (0003-AC13).** It has to be fair, so:
 
 1. Eight profiles: the 5 above and 3 the owner chooses, with broader rules.
-2. Once the matcher is finished, a script takes about 120 pairs from roles in
-   the last 30 days that share the profile's country and work mode: about 60
-   the matcher returns, or all of them if there are fewer, and 60 it rejects.
+2. Once the matcher is finished, a script takes about 120 pairs from the last
+   30 days, spread over the profiles:
+   - about 60 it returns, at most 15 per profile. A third of what each profile
+     returns is held back for step 5. If fewer than 40 are left, more
+     profiles are added; the minimum doesn't drop.
+   - about 60 it rejects, only from roles in the categories of the profile's
+     families, starting with those that fail a single rule.
 3. The owner labels each pair good or not from the posting itself, in mixed
    order and without seeing the matcher's answer.
 4. The set is stored in `backend/test/fixtures/match-labels.json`: the
-   profile, the label, and the role fields the matcher reads, with the
-   detected language in place of the description.
-5. If it fails and the rules change, a new set with other roles is labelled.
-   The old one stays as a regression test.
+   capture time, the profile, the label, and the role fields the matcher
+   reads, with the detected language in place of the description. The test
+   runs the matcher with the capture time as "now".
+5. If it fails and the rules change, a second set is labelled from the pairs
+   held back, new postings and, if needed, new profiles. The first one stays
+   as a regression test.
 
 | AC | Proved by |
 | --- | --- |
