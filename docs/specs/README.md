@@ -61,3 +61,4 @@ too, criterion by criterion.
 
 - [0001 Teamtailor source](0001-teamtailor-source.md)
 - [0002 Personio source](0002-personio-source.md)
+- [0003 Matches for you](0003-matches-for-you.md)
