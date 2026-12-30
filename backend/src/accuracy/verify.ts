@@ -147,6 +147,20 @@ function byStatus(response: AuditResponse | null): Verdict {
   return "unknown";
 }
 
+/**
+ * SmartRecruiters keeps answering 200 for closed postings, with
+ * `"active": false`, so there the status alone says nothing about 200s.
+ */
+function byActiveFlag(response: AuditResponse | null): Verdict {
+  if (response?.status !== 200) return byStatus(response);
+  try {
+    const active = (JSON.parse(response.body) as { active?: unknown } | null)?.active;
+    return active === true ? "open" : active === false ? "closed" : "unknown";
+  } catch {
+    return "unknown";
+  }
+}
+
 interface HimalayasSearch {
   totalCount?: number;
   jobs?: { guid?: string }[];
@@ -224,7 +238,7 @@ export function createVerifier(net: AuditNet): (ref: PostingRef) => Promise<Verd
       case "lever":
         return byStatus(await net.get(`https://api${ref.eu ? ".eu" : ""}.lever.co/v0/postings/${board}/${encodeURIComponent(ref.id)}`));
       case "smartrecruiters":
-        return byStatus(await net.get(`https://api.smartrecruiters.com/v1/companies/${board}/postings/${encodeURIComponent(ref.id)}`));
+        return byActiveFlag(await net.get(`https://api.smartrecruiters.com/v1/companies/${board}/postings/${encodeURIComponent(ref.id)}`));
       case "himalayas": {
         const company = await himalayasCompany(ref.board);
         if (!company) return "unknown";

@@ -57,6 +57,18 @@ function state(db: Db, id: string) {
 }
 
 describe("liveness check", () => {
+  it("closes a role whose SmartRecruiters posting is inactive twice in a row", async () => {
+    const db = openDb(":memory:");
+    await seed(db, [{ id: "1", apply: "https://jobs.smartrecruiters.com/Acme/744000158387699-engineer" }]);
+    const url = "https://api.smartrecruiters.com/v1/companies/Acme/postings/744000158387699";
+    const net = fakeNet({ [url]: { status: 200, body: { active: false } } });
+
+    await runLivenessCheck(db, net, { now: hoursLater(1), budget: 5 });
+    expect(state(db, "himalayas:1")).toMatchObject({ closed_at: null, closed_streak: 1 });
+    await runLivenessCheck(db, net, { now: hoursLater(30), budget: 5 });
+    expect(state(db, "himalayas:1").closed_at).toBe(hoursLater(30).toISOString());
+  });
+
   it("checks only verifiable roles, oldest check first, within the request budget", async () => {
     const db = openDb(":memory:");
     await seed(db, [

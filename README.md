@@ -319,8 +319,10 @@ Unexpected errors go to PostHog Error Tracking (same EU project as the analytics
 Every `ACCURACY_AUDIT_DAYS` (default 7; `0` disables) the scheduler re-checks,
 per source, a random sample of about 50 roles we show as open and 20 we closed
 in the last 7 days against the employer's own ATS API (`npm run audit:accuracy`
-runs one by hand). Greenhouse, Lever and SmartRecruiters postings are looked up by id (200 =
-open, 404 = closed); Ashby postings in their board's list. Job-board roles are
+runs one by hand). Greenhouse and Lever postings are looked up by id (200 =
+open, 404 = closed). So are SmartRecruiters ones, but closed ones can still
+answer 200, so their `active` flag decides. Ashby postings are looked up in
+their board's list. Job-board roles are
 checked through the ATS posting their apply link points to; anything else is
 `unknown`, never assumed open. Job-board pages aren't used: several answer 200
 even for closed roles. Requests are few, spaced per host and identified as
