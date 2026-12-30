@@ -172,7 +172,7 @@ interface AshbyBoard {
 
 /**
  * A verifier for one audit run. Greenhouse, Lever and SmartRecruiters have
- * a per-posting endpoint that answers 200 or 404. Ashby has none, so each board's list is
+ * a per-posting endpoint (200 or 404, or SmartRecruiters' `active` flag). Ashby has none, so each board's list is
  * fetched once per run and every posting is looked up in it.
  *
  * Himalayas works like Ashby: each company's open roles are read once per

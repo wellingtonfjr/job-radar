@@ -358,8 +358,8 @@ to the Himalayas home), so it's closed like any other.
 - **Rotation:** roles never checked go first, then the oldest check, so every
   checkable role is revisited in turn.
 - **Closure:** a role is closed after **two consecutive** "closed" answers
-  (404, or missing from its Ashby board or from its Himalayas company's list
-  when that list was read in full); an "open" answer resets the count and
+  (404, inactive on SmartRecruiters, or missing from its Ashby board or from
+  its Himalayas company's list when that list was read in full); an "open" answer resets the count and
   "unknown" (403, 429, 5xx, timeouts) changes nothing. A role closed this way
   stays closed even if the job board keeps listing it, and any copy of it from
   another source that it was hiding is shown again.
