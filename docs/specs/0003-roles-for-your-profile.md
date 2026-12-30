@@ -273,8 +273,8 @@ the real test.
   located in "Palo Alto", in "Remote" alone, or with no location can't.
 - **0003-AC5.** Given a profile for BR, hybrid and "sao paulo", then a
   hybrid role in "São Paulo, Brazil" can match, and one in "Curitiba,
-  Brazil" can't. Given one for US, hybrid and "la", then a role in "Dallas,
-  TX" can't match, and one in "LA, California" can.
+  Brazil" can't. Given one for US, hybrid and "la", then a hybrid role in
+  "Dallas, TX" can't match, and one in "LA, California" can.
 - **0003-AC6.** Given these titles, then they're read as:
 
   | Title | Families | Generic |
@@ -388,6 +388,8 @@ the real test.
   matcher then leaves out. Accepted for now.
 - *Skills the title reader misses.* `extractSkills` doesn't see "Go" in
   "Senior Go Engineer", so that title passes only on the posting's skills.
+- *Short city names can match a state code:* "LA" also finds "New Orleans,
+  LA". Accepted; writing the full name avoids it.
 - *Rollback:* remove the route and the endpoint. There's no migration;
   what's left is two unused `localStorage` keys.
 
