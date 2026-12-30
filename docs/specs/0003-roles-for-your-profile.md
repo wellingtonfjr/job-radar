@@ -1,6 +1,6 @@
 # 0003 Roles for your profile
 
-- **Status:** Draft
+- **Status:** Approved
 - **Issue:** none yet (owner's request, Dec 29, 2026: job alerts by email)
 - **Owner:** @wellingtonfjr
 
@@ -417,9 +417,9 @@ the real test.
      families, starting with those that fail a single rule. `frontend`,
      `backend`, `fullstack` and `mobile` are software-development, `data_*`
      is data, `ml` is ai-ml, `product_manager` is product,
-     `product_designer` is design, and the rest share their category's name. A few
-     titles cross over ("Data Platform Engineer" is stored as devops), which is
-     accepted here.
+     `product_designer` is design, and the rest share their category's
+     name. A few titles cross over ("Data Platform Engineer" is stored as
+     devops), which is accepted here.
 3. The owner labels the pairs on a local page that the same script writes. It
    isn't part of the site and is never deployed or committed. It shows one
    pair at a time, in mixed order: the profile, the role's title, company,
@@ -427,8 +427,8 @@ the real test.
    "No". It doesn't show the matcher's answer, the score or the reasons.
    Answers are kept in the browser, so the owner can stop and come back, and
    are exported as a file at the end.
-4. The exported answers are stored in `backend/test/fixtures/match-labels.json`: the
-   capture time, the profile, the label, and the role fields the matcher
+4. The exported answers are stored in
+   `backend/test/fixtures/match-labels.json`: the capture time, the profile, the label, and the role fields the matcher
    reads, with the detected language in place of the description. The test
    runs the matcher with the capture time as "now".
 5. If it fails and the rules change, a second set is labelled from the pairs
