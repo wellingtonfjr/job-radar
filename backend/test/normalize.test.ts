@@ -9,6 +9,7 @@ import { annualUsd, extractSalaryFromDescription, parseSalaryText, validateSalar
 import { extractSkills } from "../src/normalize/skills.js";
 import { toSearchKey } from "../src/normalize/text.js";
 import { safeUrl } from "../src/normalize/url.js";
+import { rawJob } from "./helpers.js";
 
 describe("parseSalaryText", () => {
   it.each([
@@ -331,6 +332,24 @@ describe("normalizeJob", () => {
     // Future dates are clamped to "now".
     expect(job.locations).toEqual(["USA", "Canada"]);
     expect(Date.parse(job.postedAt as string)).toBeLessThanOrEqual(Date.now());
+  });
+});
+
+describe("normalizeJob expiry date", () => {
+  const expiry = (expiresAt: string | null) => normalizeJob("x", "all", rawJob({ externalId: "1", expiresAt })).expiresAt;
+
+  it("keeps a future date, unlike the publication date", () => {
+    const inSixtyDays = new Date(Date.now() + 60 * 86_400_000).toISOString();
+    expect(expiry(inSixtyDays)).toBe(inSixtyDays);
+    expect(expiry("2026-01-31T00:00:00Z")).toBe("2026-01-31T00:00:00.000Z");
+  });
+
+  it("drops dates that can't be real or compared", () => {
+    expect(expiry(null)).toBeNull();
+    expect(expiry("soon")).toBeNull();
+    expect(expiry("1969-12-31T00:00:00Z")).toBeNull();
+    // Serializes as "+010000-…", which sorts before every normal date.
+    expect(expiry("+010000-01-01T00:00:00Z")).toBeNull();
   });
 });
 
