@@ -1,4 +1,4 @@
-# 0003 Matches for you
+# 0003 Roles for your profile
 
 - **Status:** Draft
 - **Issue:** none yet (owner's request, Dec 29, 2026: job alerts by email)
@@ -21,7 +21,8 @@ good, 2 borderline and 3 wrong. The causes are known:
 
 This spec is the first of two steps: a matching engine and a page that shows
 its results, with no email. It proves the matches are good before the product
-stores anyone's address. Email is a later spec that reuses the same matcher.
+stores anyone's address. The next step, in its own spec, is an account and
+the email alert, reusing the same matcher and profile.
 
 ## Goals
 
@@ -35,9 +36,12 @@ stores anyone's address. Email is a later spec that reuses the same matcher.
 
 ## Non-goals
 
-- **Email, sign-up, or any personal data on the server.** Separate spec. It
-  also needs a domain we control (sender DNS records can't be set on
-  `fly.dev`), a privacy page and a backup policy. Proposed gate to start it:
+- **Accounts, email, or any personal data on the server.** That's the next
+  spec: an account so people can keep and control their profile across
+  devices, and the email alert. The profile saved here should be able to move
+  into it. It needs a domain we control (sender DNS records can't be set on
+  `fly.dev`), a privacy page, a backup policy, and a decision on the
+  project's "no cookies" rule. Proposed gate to build it:
   at least 80% "good match" over at least 30 votes, from at least 10
   daily visitors in PostHog, so one person can't decide it.
 - **Changing the listing's own filters,** including how its country filter
@@ -47,7 +51,7 @@ stores anyone's address. Email is a later spec that reuses the same matcher.
   their own PRs; they improve matches without changing this spec.
 - **AI or embeddings, learning from saved or applied roles, CV upload.**
 - **Reading eligibility from the description** ("must be based in…").
-- Several profiles per person, or syncing one across devices.
+- Several profiles per person.
 
 ## Design
 
@@ -73,9 +77,10 @@ With no saved profile, the form starts from the listing's filters: skills
 country, workplace and minimum salary, each cut to its limit, dropping
 skills we don't know. They're handed over in memory, never in the URL, so
 opening `/matches` directly or reloading before sending the form starts with
-an empty one. Sending the form saves the profile. Languages start as English plus the site's language. `families` and
-`city` are never prefilled, and neither is anything from the search text
-`q`: the person picks at least one family before the first search.
+an empty one. Sending the form saves the profile. Languages start as English
+plus the site's language. `families` and `city` are never prefilled, and
+neither is anything from the search text `q`: the person picks at least one
+family before the first search.
 
 ### API
 
@@ -197,7 +202,8 @@ candidates were left unread.
 
 ### Page
 
-A new route, `/matches`, linked from the results header next to RSS and from
+A new route, `/matches`, titled "Roles for your profile" ("Vagas para o seu
+perfil" in Portuguese), linked from the results header next to RSS and from
 the listing's empty state. It has the profile form, then the list: each role
 with its reasons ("Senior · React in the title · open to Brazil") and
 cautions ("salary not stated", "also asks for Java"). When `capped` is true
@@ -381,15 +387,20 @@ the real test.
 
 ## Open questions
 
-- [ ] **1. Leave out roles whose eligibility we can't confirm?** Proposed:
-      yes. For the React profile 75 of the 302 roles in the pool fail
-      this rule on its own, 53 of them senior or with no level. It was the
-      clearest source of wrong matches in the study, but some of the 75 are
-      probably open to Brazil and just don't say so.
-- [ ] **2. Who labels the set for 0003-AC13, and when?** Proposed: the
-      owner, about 120 pairs, once the matcher is written and before the
-      implementing PR is merged. The steps are under Verification.
-- [ ] **3. The name.** Proposed: "Matches for you" and "Vagas para você".
+- [x] **1. Leave out roles whose eligibility we can't confirm?** Yes (owner,
+      Dec 30, 2026). For the React profile 75 of the 302 roles in the pool
+      fail this rule on its own, 53 of them senior or with no level. It was
+      the clearest source of wrong matches in the study, but some of the 75
+      are probably open to Brazil and just don't say so.
+- [x] **2. Who labels the set for 0003-AC13, and when?** The owner (Dec 30,
+      2026), about 120 pairs, once the matcher is written and before the
+      implementing PR is merged. The steps are under Verification. It's a
+      one-off test before launch; afterwards people rate their own matches.
+- [x] **3. The name.** "Roles for your profile" and "Vagas para o seu perfil"
+      (owner, Dec 30, 2026).
+- [x] **4. Accounts first, or this first?** This first, with the profile in
+      the browser; then accounts and the email alert together, in their own
+      spec (owner, Dec 30, 2026).
 
 ## Verification
 
@@ -402,7 +413,10 @@ the real test.
      returns is held back for step 5. If fewer than 40 are left, more
      profiles are added; the minimum doesn't drop.
    - about 60 it rejects, only from roles in the categories of the profile's
-     families, starting with those that fail a single rule.
+     families, starting with those that fail a single rule. `frontend`,
+     `backend`, `fullstack` and `mobile` are software-development, `data_*`
+     is data, `ml` is ai-ml, `product_manager` is product,
+     `product_designer` is design, and the rest share their category's name.
 3. The owner labels each pair good or not from the posting itself, in mixed
    order and without seeing the matcher's answer.
 4. The set is stored in `backend/test/fixtures/match-labels.json`: the
