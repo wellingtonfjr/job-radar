@@ -41,9 +41,9 @@ the email alert, reusing the same matcher and profile.
   devices, and the email alert. The profile saved here should be able to move
   into it. It needs a domain we control (sender DNS records can't be set on
   `fly.dev`), a privacy page, a backup policy, and a decision on the
-  project's "no cookies" rule. Proposed gate to build it:
-  at least 80% "good match" over at least 30 votes, from at least 10
-  daily visitors in PostHog, so one person can't decide it.
+  project's "no cookies" rule. That spec decides when to build it. The votes
+  collected here (0003-AC14) inform that decision, but nothing waits for a
+  number of votes.
 - **Changing the listing's own filters,** including how its country filter
   treats roles with no known country.
 - **Fixing the data the matcher reads** (for example, region names in
@@ -394,8 +394,9 @@ the real test.
       are probably open to Brazil and just don't say so.
 - [x] **2. Who labels the set for 0003-AC13, and when?** The owner (Dec 30,
       2026), about 120 pairs, once the matcher is written and before the
-      implementing PR is merged. The steps are under Verification. It's a
-      one-off test before launch; afterwards people rate their own matches.
+      implementing PR is merged. The steps are under Verification. It's
+      done once before launch, unless it fails and the rules change; afterwards
+      people rate their own matches.
 - [x] **3. The name.** "Roles for your profile" and "Vagas para o seu perfil"
       (owner, Dec 30, 2026).
 - [x] **4. Accounts first, or this first?** This first, with the profile in
@@ -416,10 +417,17 @@ the real test.
      families, starting with those that fail a single rule. `frontend`,
      `backend`, `fullstack` and `mobile` are software-development, `data_*`
      is data, `ml` is ai-ml, `product_manager` is product,
-     `product_designer` is design, and the rest share their category's name.
-3. The owner labels each pair good or not from the posting itself, in mixed
-   order and without seeing the matcher's answer.
-4. The set is stored in `backend/test/fixtures/match-labels.json`: the
+     `product_designer` is design, and the rest share their category's name. A few
+     titles cross over ("Data Platform Engineer" is stored as devops), which is
+     accepted here.
+3. The owner labels the pairs on a local page that the same script writes. It
+   isn't part of the site and is never deployed or committed. It shows one
+   pair at a time, in mixed order: the profile, the role's title, company,
+   location, level, skills and salary, a link to the posting, and "Yes" and
+   "No". It doesn't show the matcher's answer, the score or the reasons.
+   Answers are kept in the browser, so the owner can stop and come back, and
+   are exported as a file at the end.
+4. The exported answers are stored in `backend/test/fixtures/match-labels.json`: the
    capture time, the profile, the label, and the role fields the matcher
    reads, with the detected language in place of the description. The test
    runs the matcher with the capture time as "now".
