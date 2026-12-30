@@ -425,6 +425,7 @@ the real test.
    pair at a time, in mixed order: the profile, the role's title, company,
    location, level, skills and salary, a link to the posting, and "Yes" and
    "No". It doesn't show the matcher's answer, the score or the reasons.
+   The owner opens each posting and judges from it, not only from the summary.
    Answers are kept in the browser, so the owner can stop and come back, and
    are exported as a file at the end.
 4. The exported answers are stored in
