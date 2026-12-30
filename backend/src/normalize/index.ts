@@ -63,6 +63,18 @@ function toIsoDate(value: string | null | undefined): string | null {
   return new Date(Math.min(time, Date.now())).toISOString();
 }
 
+/**
+ * An expiry date is normally in the future, so unlike a publication date it's
+ * kept as given: clamping it to now would close the role at the next run.
+ * Years past 9999 are dropped, since they'd break date comparisons.
+ */
+function toExpiryDate(value: string | null | undefined): string | null {
+  if (!value) return null;
+  const date = new Date(value);
+  const year = date.getUTCFullYear(); // NaN for an invalid date
+  return year >= 1970 && year <= 9999 ? date.toISOString() : null;
+}
+
 export function normalizeJob(source: string, feed: string, raw: RawJob): NormalizedJob {
   const title = cleanLabel(raw.title);
   const company = cleanLabel(raw.company);
@@ -104,7 +116,7 @@ export function normalizeJob(source: string, feed: string, raw: RawJob): Normali
     description,
     descriptionLinks: extractPostingLinks(raw.descriptionHtml ?? raw.descriptionText),
     postedAt: postedAt && postedAt > now ? now : postedAt,
-    expiresAt: toIsoDate(raw.expiresAt),
+    expiresAt: toExpiryDate(raw.expiresAt),
     fingerprint: fingerprint(company, title),
   };
 }

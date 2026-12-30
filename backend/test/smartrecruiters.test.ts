@@ -200,20 +200,28 @@ describe("SmartRecruiters verification", () => {
     expect(refFromAtsRow("smartrecruiters", "Acme", "1")).toEqual({ provider: "smartrecruiters", board: "Acme", id: "1" });
   });
 
-  it("classifies by the posting detail's status: 200 open, 404 closed, else unknown", async () => {
+  it("classifies by the posting's active flag, since closed ones still answer 200", async () => {
+    const bodies: Record<string, string> = {
+      active: '{"id":"active","active":true}',
+      inactive: '{"id":"inactive","active":false}',
+      noFlag: "{}",
+      text: '{"active":"false"}',
+      notJson: "<html></html>",
+      nothing: "null",
+    };
     const fetch = vi.fn(async (input: string | URL | Request) => {
-      const id = String(input).split("/").pop();
-      if (id === "1") return new Response("{}", { status: 200 });
-      if (id === "3") return new Response("", { status: 400 });
-      if (id === "4") throw new TypeError("fetch failed");
+      const id = String(input).split("/").pop() as string;
+      if (id in bodies) return new Response(bodies[id], { status: 200 });
+      if (id === "badRequest") return new Response("", { status: 400 });
+      if (id === "offline") throw new TypeError("fetch failed");
       return new Response("", { status: 404 });
     });
     const verify = createVerifier(createAuditNet({ fetch: fetch as unknown as typeof globalThis.fetch, minGapMs: 0 }));
-    const ref = (id: string) => ({ provider: "smartrecruiters" as const, board: "Acme", id });
-    expect(await verify(ref("1"))).toBe("open");
-    expect(await verify(ref("2"))).toBe("closed");
-    expect(await verify(ref("3"))).toBe("unknown");
-    expect(await verify(ref("4"))).toBe("unknown");
-    expect(String(fetch.mock.calls[0]?.[0])).toBe(`${API}/Acme/postings/1`);
+    const verdict = (id: string) => verify({ provider: "smartrecruiters", board: "Acme", id });
+    expect(await verdict("active")).toBe("open");
+    expect(await verdict("inactive")).toBe("closed");
+    expect(await verdict("missing")).toBe("closed");
+    for (const id of ["noFlag", "text", "notJson", "nothing", "badRequest", "offline"]) expect(await verdict(id), id).toBe("unknown");
+    expect(String(fetch.mock.calls[0]?.[0])).toBe(`${API}/Acme/postings/active`);
   });
 });

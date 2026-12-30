@@ -305,6 +305,23 @@ describe("runIngestion", () => {
     expect(openIds(db)).toEqual([]);
   });
 
+  it("keeps a role open until its expiry date, whichever source runs meanwhile", async () => {
+    // Against the real clock: an expiry in the future used to be stored as "now".
+    const start = Date.now();
+    const daysFromStart = (days: number) => new Date(start + days * 86_400_000);
+    const agg = fakeSource("agg", "aggregator");
+    const other = fakeSource("other", "aggregator");
+    agg.respond({ results: [{ feed: "all", complete: false, jobs: [rawJob({ externalId: "1", expiresAt: daysFromStart(20).toISOString() })] }], errors: [] });
+    await runIngestion(db, [agg], { staleAfterDays: 30, now: () => new Date(start) });
+
+    await runIngestion(db, [other], { staleAfterDays: 30, now: () => daysFromStart(1) });
+    await runIngestion(db, [other], { staleAfterDays: 30, now: () => daysFromStart(19) });
+    expect(openIds(db)).toEqual(["agg:1"]);
+
+    await runIngestion(db, [other], { staleAfterDays: 30, now: () => daysFromStart(21) });
+    expect(openIds(db)).toEqual([]);
+  });
+
   it("never stores jobs whose URL isn't a web address, and reports them", async () => {
     const agg = fakeSource("agg", "aggregator");
     agg.respond({
