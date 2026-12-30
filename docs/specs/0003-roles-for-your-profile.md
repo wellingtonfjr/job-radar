@@ -1,6 +1,6 @@
 # 0003 Roles for your profile
 
-- **Status:** Approved
+- **Status:** Draft
 - **Issue:** none yet (owner's request, Dec 29, 2026: job alerts by email)
 - **Owner:** @wellingtonfjr
 
