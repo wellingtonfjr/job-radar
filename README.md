@@ -302,7 +302,9 @@ key is public by design, it can only send events), and never on in dev or tests.
   search), `job_viewed`, `apply_clicked`, `role_marked` and `closed_reported`.
   No autocapture, session replay, surveys or external scripts.
 - **Never the search text:** `q` is stripped from every URL before sending.
-- Do Not Track is respected. The CSP allows only PostHog's ingestion hosts.
+- **Do Not Track is not honored:** visitors who turn that browser setting on
+  are counted like everyone else, under the same limits above.
+- The CSP allows only PostHog's ingestion hosts.
 
 ### Error tracking
 

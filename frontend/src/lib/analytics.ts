@@ -14,7 +14,8 @@ import { countActiveFilters, type Filters } from './filters';
  *   autocapture, session replay, surveys, heatmaps or external scripts.
  * - The search text never leaves the browser: `q` is stripped from every URL
  *   and events only carry its length.
- * - Do Not Track is respected.
+ * - Do Not Track is not honored: those visitors are counted too, with the
+ *   same limits. (`respect_dnt` has no effect in cookieless mode anyway.)
  *
  * Off unless the build sets VITE_POSTHOG_KEY, and never in dev or tests.
  * The SDK is imported lazily, so the main bundle doesn't grow.
@@ -63,7 +64,6 @@ export function initAnalytics(): void {
   const config: Partial<PostHogConfig> = {
     api_host: HOST,
     cookieless_mode: 'always',
-    respect_dnt: true,
     person_profiles: 'never',
     // App.tsx captures one $pageview per route; typing in the search box
     // rewrites the URL and must not count as a page.
