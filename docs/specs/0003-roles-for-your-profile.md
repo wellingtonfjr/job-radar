@@ -115,7 +115,7 @@ where `job` has the listing's shape. Reasons and cautions are
 | `generic_title` | none | passed as a generic title |
 | `level_unknown` | none | the role has no level |
 | `salary_unknown` | none | no published salary we can convert |
-| `other_skills` | skill names | skills in the title outside the profile, except neutral ones |
+| `other_skills` | skill names | skills in the title outside the profile, except neutral ones; never for a profile with no skills |
 | `language_unknown` | none | the posting's language can't be determined |
 
 ### Matcher
@@ -169,9 +169,9 @@ and never count against a role when they aren't.
 | Listed | open, `canonical = 1`, `remote_repeat < 2` (as the listing does with a country) |
 | Recent | first seen in the last 30 days, and published in the last 30 days when it has a date |
 | Eligible | the profile's country is in `allowed_countries`; or the role is remote, `allowed_countries` is null and a location says it's open worldwide. Null without such a location is unknown, so it fails |
-| Work mode | the role's workplace is in the profile; hybrid and on-site also need the country listed and the city in a location's text, ignoring case and accents |
+| Work mode | the role's workplace is in the profile; hybrid and on-site also need the country listed and the city as whole words in a location's text, ignoring case and accents |
 | Family | the title names a family in the profile; or the title is generic, the profile has front end, back end, full stack or mobile, and there's a `mustHave` skill in the title or at least two profile skills in the posting |
-| Skills | the posting has at least one `mustHave` skill, when any is given; and if the title has skills that aren't neutral, at least one title skill is in the profile |
+| Skills | the posting has at least one `mustHave` skill, when any is given; and if the profile has skills and the title has skills that aren't neutral, at least one title skill is in the profile |
 | Level | the role's seniority is in the profile. An unknown level passes only when the title names a profile family and the profile has mid or senior, and neither intern nor junior |
 | Salary | fails only when the published maximum, or the minimum when there's no maximum, converted to USD a year, is below the profile's minimum. A salary that is missing or in a currency we can't convert never fails. No currency means USD, as in `annualUsd` |
 | Language | `detectLanguage` of the description is in the profile, or can't be determined |
@@ -207,8 +207,9 @@ perfil" in Portuguese), linked from the results header next to RSS and from
 the listing's empty state. It has the profile form, then the list: each role
 with its reasons ("Senior · React in the title · open to Brazil") and
 cautions ("salary not stated", "also asks for Java"). When `capped` is true
-it says there may be more. The city field says to use the name in the
-posting, since "Lisboa" doesn't find "Lisbon".
+it says there may be more. When the person has hidden every match, it says
+so and offers to undo, instead of saying there are none. The city field says
+to use the name in the posting, since "Lisboa" doesn't find "Lisbon".
 
 The page is the first one loaded lazily, and its text in both languages
 ships in its own chunk instead of the shared dictionary.
@@ -222,7 +223,8 @@ Both can be undone. Answers are kept in `localStorage` under
 
 Three new events, never with the profile or the role's id:
 
-- `matches_viewed`, once per answer shown: `results`, `capped`.
+- `matches_viewed`, once per answer shown: `results` (what the server
+  returned, hidden roles included), `capped`.
 - `match_feedback`, once per role and browser, on the first "Good match" or
   "Not for me" click: `verdict`. Undoing or changing it sends nothing, and
   the browser remembers that it was sent. So a changed vote counts as the
@@ -269,9 +271,10 @@ the real test.
 - **0003-AC4.** Given a profile for BR and remote, then remote roles located
   in "Brazil", "LATAM" and "Remote, Global" can match, and remote roles
   located in "Palo Alto", in "Remote" alone, or with no location can't.
-- **0003-AC5.** Given a profile for BR, hybrid and "sao paulo", then a hybrid
-  role in "São Paulo, Brazil" can match, and one in "Curitiba, Brazil"
-  can't.
+- **0003-AC5.** Given a profile for BR, hybrid and "sao paulo", then a
+  hybrid role in "São Paulo, Brazil" can match, and one in "Curitiba,
+  Brazil" can't. Given one for US, hybrid and "la", then a role in "Dallas,
+  TX" can't match, and one in "LA, California" can.
 - **0003-AC6.** Given these titles, then they're read as:
 
   | Title | Families | Generic |
@@ -301,6 +304,8 @@ the real test.
   React. "Senior Frontend Engineer (JavaScript)" whose posting mentions React
   can be. Given a `mobile` profile with must-have Swift, then "Senior iOS
   Engineer" whose posting mentions Swift can be, with no `other_skills`.
+  Given a `backend` profile with no skills, then "Senior Backend Engineer
+  (Java)" can be, with no `other_skills`, and a generic title can't.
 - **0003-AC8.** Given a senior profile, then a "Front End Engineer" with
   unknown level can match, with the caution `level_unknown`, and a junior
   one can't. Given a profile with junior, or with only lead or executive,
@@ -335,8 +340,9 @@ the real test.
   profile, then that one is used and the matches load.
 - **0003-AC16.** Given no matches, then the page says there are none in the
   last 30 days and suggests what to widen, without showing roles that failed
-  a rule. Given `capped`, then it says there may be more. Each answer shown
-  sends one `matches_viewed`.
+  a rule. Given matches that are all hidden, then it says they're hidden and
+  offers to undo. Given `capped`, then it says there may be more. Each
+  answer shown sends one `matches_viewed`.
 - **0003-AC17.** Given English or Portuguese, or blocked storage, then the
   page works, and every control can be reached and named by keyboard and
   screen reader. At 375 px wide, nothing overflows (checked by hand).
@@ -393,8 +399,9 @@ the real test.
       the clearest source of wrong matches in the study, but some of the 75
       are probably open to Brazil and just don't say so.
 - [x] **2. Who labels the set for 0003-AC13, and when?** The owner (Dec 30,
-      2026), about 120 pairs, once the matcher is written and before the
-      implementing PR is merged. The steps are under Verification. It's
+      2026), about 120 pairs, once the matcher is written and before the page
+      is published or linked. The endpoint may be live before that, with
+      nothing linking to it. The steps are under Verification. It's
       done once before launch, unless it fails and the rules change; afterwards
       people rate their own matches.
 - [x] **3. The name.** "Roles for your profile" and "Vagas para o seu perfil"
@@ -402,17 +409,28 @@ the real test.
 - [x] **4. Accounts first, or this first?** This first, with the profile in
       the browser; then accounts and the email alert together, in their own
       spec (owner, Dec 30, 2026).
+- [x] **5. Points the implementation plan raised** (owner, Dec 30, 2026): a
+      profile with no skills isn't filtered by the title's skills; the city
+      matches whole words; hidden matches get their own message; the three
+      extra test profiles; and a third of everything returned is held back.
 
 ## Verification
 
 **The labelled set (0003-AC13).** It has to be fair, so:
 
-1. Eight profiles: the 5 above and 3 the owner chooses, with broader rules.
+1. Eight profiles: the 5 under Evidence and 3 broader ones:
+   - mid or senior back end or full stack, US, remote (TypeScript or
+     Python);
+   - mid, senior or lead data engineer or data scientist, US, remote (Python
+     or SQL);
+   - senior or lead product manager, UK, remote or hybrid in London, no
+     skills.
 2. Once the matcher is finished, a script takes about 120 pairs from the last
    30 days, spread over the profiles:
-   - about 60 it returns, at most 15 per profile. A third of what each profile
-     returns is held back for step 5. If fewer than 40 are left, more
-     profiles are added; the minimum doesn't drop.
+   - about 60 it returns. A third of everything each profile returns is held
+     back for step 5, then at most 15 of the rest are used per profile. If
+     fewer than 40 are left in all, more profiles are added; the minimum
+     doesn't drop.
    - about 60 it rejects, only from roles in the categories of the profile's
      families, starting with those that fail a single rule. `frontend`,
      `backend`, `fullstack` and `mobile` are software-development, `data_*`
@@ -429,9 +447,10 @@ the real test.
    Answers are kept in the browser, so the owner can stop and come back, and
    are exported as a file at the end.
 4. The exported answers are stored in
-   `backend/test/fixtures/match-labels.json`: the capture time, the profile, the label, and the role fields the matcher
-   reads, with the detected language in place of the description. The test
-   runs the matcher with the capture time as "now".
+   `backend/test/fixtures/match-labels.json`: the capture time, the profile,
+   the label, and the role fields the matcher reads, with the detected
+   language in place of the description. The test runs the matcher with the
+   capture time as "now".
 5. If it fails and the rules change, a second set is labelled from the pairs
    held back, new postings and, if needed, new profiles. The first one stays
    as a regression test.
